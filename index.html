@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Horse simulator</title>
+<meta name="claude:search" content="Horse simulator: an interactive 3D horse that walks, trots, canters and gallops with a working skeleton, spring tendons and a simulated mane and tail. Steer it through an open grassy landscape with the keyboard or touch, or study it in a showcase with preset views, slow motion, an exact speed slider and a see-through skeleton. Choose from six coat colours. Looks like a realistic horse riding game or 3D animal viewer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<div id="load">
+  <h1>Horse simulator</h1>
+  <p id="load-text" role="status">Loading the horse</p>
+  <div id="load-bar"><i></i></div>
+</div>
+<canvas id="view" tabindex="0" aria-label="3D view of the horse. Drag to look around, scroll or pinch to zoom."></canvas>
+<div id="ui" hidden>
+  <div class="top">
+    <div class="seg" role="group" aria-label="Mode">
+      <button data-mode="field" aria-pressed="true">Landscape</button>
+      <button data-mode="studio" aria-pressed="false">Showcase</button>
+    </div>
+    <div class="seg" id="extras" role="group" aria-label="Options">
+      <button id="sound" aria-pressed="false">Sound</button>
+      <button id="hide">Hide<span class="wide-only"> controls</span></button>
+    </div>
+  </div>
+  <aside id="panel" class="card" aria-label="Showcase controls" hidden>
+    <h2>View</h2>
+    <div class="grid" id="views">
+      <button data-view="three">Three-quarter</button><button data-view="side">Side</button>
+      <button data-view="front">Front</button><button data-view="rear">Rear</button>
+      <button data-view="head">Head</button><button data-view="legs">Legs</button>
+    </div>
+    <h2>Motion</h2>
+    <div class="grid three" id="motion">
+      <button data-rate="1" aria-pressed="true">Normal</button><button data-rate="0.2" aria-pressed="false">Slow</button><button data-rate="0" aria-pressed="false">Freeze</button>
+    </div>
+    <button id="bones" class="wide" aria-pressed="false">Show skeleton</button>
+    <ul id="legend" hidden>
+      <li><i style="background:#46a9c4"></i>Links that make joints bend together</li>
+      <li><i style="background:#e0a13c"></i>Spring tendons</li>
+      <li><i style="background:#c0563f"></i>Shoulder sling</li>
+      <li><i style="background:#8fb56a"></i>Neck ligament</li>
+    </ul>
+    <h2 id="feet-h">Hooves on the ground</h2>
+    <canvas id="feet" role="img" aria-labelledby="feet-h"></canvas>
+  </aside>
+  <div id="steer" aria-label="Steering">
+    <button data-steer="1" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button data-steer="-1" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+  <div class="foot">
+  <div class="bottom">
+    <div class="card pace">
+      <div class="read"><span id="gait">Stand</span><span id="speed">0 mph</span></div>
+      <div class="seg" id="gaits" role="group" aria-label="Gait">
+        <button data-gait="0">Stand</button><button data-gait="1">Walk</button><button data-gait="2">Trot</button><button data-gait="3">Canter</button><button data-gait="4">Gallop</button>
+      </div>
+      <label id="slide" hidden><span>Exact speed</span><input id="exact" type="range" min="0" max="13.6" step="0.05" value="0"></label>
+    </div>
+    <div class="card coats">
+      <div class="read"><span>Coat</span><span id="coat-name">Bay</span></div>
+      <div id="coats" role="group" aria-label="Coat"></div>
+    </div>
+  </div>
+  <p id="keys"></p>
+  </div>
+</div>
+<button id="show" hidden>Show controls</button>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
