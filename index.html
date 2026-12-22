@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Horse simulator</title>
-<meta name="claude:search" content="Horse simulator: an interactive 3D horse that walks, trots, canters and gallops with a working skeleton, spring tendons and a simulated mane and tail. Steer it through an open grassy landscape with the keyboard or touch, or study it in a showcase with preset views, slow motion, an exact speed slider and a see-through skeleton. Choose from six coat colours. Looks like a realistic horse riding game or 3D animal viewer.">
+<meta name="claude:search" content="Horse simulator: an interactive 3D horse that walks, trots, canters and gallops with a working skeleton, spring tendons and a simulated mane and tail. Steer it through an open grassy landscape with the keyboard or touch, or study it in a showcase with preset views, slow motion and an exact speed slider. Add up to five more horses that travel together as a herd. A see-through skeleton view and a Christmas outfit (Santa hat, antlers, rug, wreath and bells) work in both. Choose from six coat colours. Looks like a realistic horse riding game or 3D animal viewer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/src/style.css">
@@ -26,7 +26,8 @@
       <button id="hide">Hide<span class="wide-only"> controls</span></button>
     </div>
   </div>
-  <aside id="panel" class="card" aria-label="Showcase controls" hidden>
+  <aside id="panel" class="card" aria-label="View controls">
+    <div class="studio-only">
     <h2>View</h2>
     <div class="grid" id="views">
       <button data-view="three">Three-quarter</button><button data-view="side">Side</button>
@@ -37,6 +38,11 @@
     <div class="grid three" id="motion">
       <button data-rate="1" aria-pressed="true">Normal</button><button data-rate="0.2" aria-pressed="false">Slow</button><button data-rate="0" aria-pressed="false">Freeze</button>
     </div>
+    </div>
+    <div id="band" role="group" aria-label="Horses in the landscape">
+      <button id="fewer" aria-label="Send a horse away" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><span id="count" role="status">1 horse</span><button id="more" aria-label="Add a horse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+    </div>
+    <button id="festive" class="wide" aria-pressed="false">Holiday outfit</button>
     <button id="bones" class="wide" aria-pressed="false">Show skeleton</button>
     <ul id="legend" hidden>
       <li><i style="background:#46a9c4"></i>Links that make joints bend together</li>
@@ -44,8 +50,10 @@
       <li><i style="background:#c0563f"></i>Shoulder sling</li>
       <li><i style="background:#8fb56a"></i>Neck ligament</li>
     </ul>
+    <div class="studio-only">
     <h2 id="feet-h">Hooves on the ground</h2>
     <canvas id="feet" role="img" aria-labelledby="feet-h"></canvas>
+    </div>
   </aside>
   <div id="steer" aria-label="Steering">
     <button data-steer="1" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>

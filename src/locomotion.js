@@ -53,21 +53,22 @@ class Spring { // damped second-order follower
 }
 
 export class Horse {
-  constructor(ground = () => 0) {
-    this.ground = ground;
-    this.x = 0; this.z = 0; this.heading = 0; this.speed = 0; this.gaitTarget = 0; this.steer = 0; this.turn = 0;
+  constructor(ground = () => 0, { x = 0, z = 0, heading = 0, seed = 7, build = 1 } = {}) {
+    this.ground = ground; this.seed = seed; this.build = build; // build: a little longer or shorter in the stride than average
+    this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.gaitTarget = 0; this.steer = 0; this.turn = 0;
     this.gait = 0; this.phase = 0.1; this.freq = 0; this.time = 0; this.lead = 1; this.dist = 0;
     this.par = structuredClone(GAITS[0]);
     this.off = GAITS[0].off.slice();
     this.q = BONES.map(() => new Quaternion());
     this.p = BONES.map((b) => v3(J[b]));
     this.events = [];
-    this.Q = new Quaternion(); this.y0 = ground(0, 0);
+    this.Q = new Quaternion(); this.y0 = ground(x, z);
     this.legs = LEGS.map((l, i) => {
       const n = l.hind ? J.hoofHL : J.hoofFL;
       const neutral = new Vector3(n[0] * l.x * 0.94, 0, n[2] + (l.hind ? 0.015 : -0.03));
+      const foot = this.toWorld(neutral, new Vector3()); foot.y = ground(foot.x, foot.z);
       return {
-        ...l, i, neutral, foot: neutral.clone().setY(ground(neutral.x, neutral.z)), yaw: 0, swing: false, s0: 0, u: 0, age: 0, dur: 0.5,
+        ...l, i, neutral, foot, yaw: heading, swing: false, s0: 0, u: 0, age: 0, dur: 0.5,
         from: new Vector3(), fet: new Vector3(), pas: 0, pas0: 0, hoof: 0, hoof0: 0, thH: 0, thH0: 0, load: 0, prot: 0, flex: 0, clampErr: 0,
         pasS: new Spring(9, 0.6), jig: new Vector3(), jv: new Vector3(), lastP: null, lastV: new Vector3(), act: 0,
       };
@@ -82,7 +83,7 @@ export class Horse {
     this.solve(1e-4, true);
   }
 
-  rnd() { this.seed = ((this.seed ?? 7) * 16807) % 2147483647; return this.seed / 2147483647; }
+  rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
   // World point for a point given in the horse's yaw frame at ground level.
   toWorld(p, out) {
@@ -114,7 +115,7 @@ export class Horse {
   }
 
   step(dt) {
-    this.time += dt;
+    this.time += dt; this.aside = max(0, (this.aside ?? 0) - dt);
     // ---- speed, gait choice, steering
     const T = this.speedTarget ?? GAITS[this.gaitTarget].v, dv = T - this.speed;
     const acc = dv > 0 ? lerp(1.5, 3.4, ss(0, 7, this.speed)) : lerp(1.7, 4.2, ss(1, 8, this.speed));
@@ -138,7 +139,7 @@ export class Horse {
 
     // ---- blend gait parameters
     const G = GAITS[g], P = this.par;
-    const stride = G.stride * (g === 0 ? 1 : clamp((v / G.v) ** (g === 1 ? 0.5 : 0.55), 0.62, 1.2));
+    const stride = G.stride * this.build * (g === 0 ? 1 : clamp((v / G.v) ** (g === 1 ? 0.5 : 0.55), 0.62, 1.2));
     this.freq = g === 0 ? 0 : max(v / stride, 0.42 * ss(0, 0.3, v));
     const k = 1 - exp(-dt * 3.4);
     for (const q of ['load', 'sink', 'neck', 'head', 'drop']) P[q] += (G[q] - P[q]) * k;
@@ -177,8 +178,8 @@ export class Horse {
         l.u = min(u, 1);
         if (landed || (l.u >= 0.999 && p < beta)) this.touchDown(l, reach);
       } else {
-        const over = dz < -(0.5 * reach + 0.2) - 0.12 || hypot(dx, dz) > 0.98;
-        if (p >= beta || (over && dz < 0)) { this.liftOff(l, 0); l.s0 = (p - beta) / (1 - beta); if (p < beta) l.s0 = min(l.s0, -0.01); l.wasSwing = p >= beta; l.uBase = 0; }
+        l.age += dt; const over = dz < -(0.5 * reach + 0.2) - 0.12 || hypot(dx, dz) > 0.98, aside = this.aside > 0 && abs(dx) > 0.2 && l.age > 0.1 && !this.legs.some((q) => q !== l && q.swing && q.hind === l.hind);
+        if (p >= beta || (over && dz < 0) || aside) { this.liftOff(l, 0); l.s0 = (p - beta) / (1 - beta); if (p < beta) l.s0 = min(l.s0, -0.01); l.wasSwing = p >= beta; l.uBase = 0; }
       }
     }
     this.bounce(dt);

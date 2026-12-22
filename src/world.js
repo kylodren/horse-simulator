@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL } from './skin.js';
+import { MOST } from './herd.js';
 
 export const WRAP = 1024;
 const TAU = Math.PI * 2;
@@ -61,11 +62,35 @@ export function makeWorld(renderer) {
 
   const U = {
     uHaze: { value: cubeRT.texture }, uHazeK: { value: 1 / 1500 }, uC: { value: new THREE.Vector2() }, uOff: { value: new THREE.Vector2() }, uTime: { value: 0 },
-    uSun: { value: sun }, uHorse: { value: new THREE.Vector4() }, uPrint: { value: Array.from({ length: 20 }, () => new THREE.Vector4(1e5, 0, 1e5, 0)) }, uWind: { value: new THREE.Vector2(1, 0.4) }, uEye: { value: new THREE.Vector2() },
+    uSun: { value: sun }, uHorse: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, uHorses: { value: 1 }, uTrod: { value: null }, uTrodC: { value: new THREE.Vector2() }, uWind: { value: new THREE.Vector2(1, 0.4) }, uEye: { value: new THREE.Vector2() },
   };
   const OCC = /* glsl */ `
-    uniform vec4 uHorse; // x, z, sin, cos of heading
-    float underHorse(vec2 p) { p -= uHorse.xy; vec2 q = vec2(p.x * uHorse.w - p.y * uHorse.z, p.x * uHorse.z + p.y * uHorse.w); return 1.0 - 0.55 * exp(-(q.x * q.x / 0.42 + q.y * q.y / 1.5)); }`;
+    uniform vec4 uHorse[${MOST}]; uniform int uHorses; // x, z, sin, cos of heading
+    float underHorse(vec2 at) {
+      float o = 1.0;
+      for (int i = 0; i < uHorses; i++) { vec4 h = uHorse[i]; vec2 p = at - h.xy; if (dot(p, p) > 12.0) continue; vec2 q = vec2(p.x * h.w - p.y * h.z, p.x * h.z + p.y * h.w); o *= 1.0 - 0.55 * exp(-(q.x * q.x / 0.42 + q.y * q.y / 1.5)); }
+      return o;
+    }`;
+
+  // Grass trodden down by hooves: a small wrapping map of the ground around the ridden horse, 5 cm to a cell.
+  const TN = 512, TS = WRAP / 40, cellM = TS / TN, trod = new Uint8Array(TN * TN), trodTex = new THREE.DataTexture(trod, TN, TN, THREE.RedFormat, THREE.UnsignedByteType);
+  trodTex.wrapS = trodTex.wrapT = THREE.RepeatWrapping; trodTex.minFilter = trodTex.magFilter = THREE.LinearFilter; trodTex.needsUpdate = true; U.uTrod.value = trodTex;
+  const tm_ = (i) => ((i % TN) + TN) % TN; let tcx = 0, tcz = 0, fadeT = 0, marks = false;
+  const tread = (x, z) => {
+    const cx = Math.floor(x / cellM), cz = Math.floor(z / cellM); if (Math.abs(cx - tcx) > TN / 2 - 5 || Math.abs(cz - tcz) > TN / 2 - 5) return;
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const u = Math.min(1, Math.max(0, (Math.hypot((cx + i + 0.5) * cellM - x, (cz + j + 0.5) * cellM - z) - 0.05) / 0.12)), v = 255 * (1 - u * u * (3 - 2 * u)), o = tm_(cz + j) * TN + tm_(cx + i); if (v > trod[o]) trod[o] = v; }
+    marks = trodTex.needsUpdate = true;
+  };
+  const treadMap = (x, z, dt) => { // keep the map centred, wiping the strips that come into range, and let the grass recover
+    const nx = Math.floor(x / cellM), nz = Math.floor(z / cellM), h = TN / 2;
+    if (Math.abs(nx - tcx) >= TN || Math.abs(nz - tcz) >= TN) trod.fill(0);
+    else {
+      for (let c = tcx; c !== nx; c += Math.sign(nx - tcx)) { const k = tm_(nx > tcx ? c + h : c - h - 1); for (let j = 0; j < TN; j++) trod[j * TN + k] = 0; }
+      for (let c = tcz; c !== nz; c += Math.sign(nz - tcz)) { const k = tm_(nz > tcz ? c + h : c - h - 1) * TN; trod.fill(0, k, k + TN); }
+    }
+    if (nx !== tcx || nz !== tcz) trodTex.needsUpdate = true; tcx = nx; tcz = nz; U.uTrodC.value.set(x, z);
+    fadeT += dt; if (marks && fadeT > 0.087) { fadeT = 0; marks = false; for (let i = 0; i < trod.length; i++) if (trod[i]) { trod[i] = trod[i] > 2 ? trod[i] - 2 : 0; marks = true; } trodTex.needsUpdate = true; }
+  };
 
   // ---------------------------------------------------------------- ground
   {
@@ -122,9 +147,10 @@ export function makeWorld(renderer) {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, U, lu);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute float aT; attribute vec4 iG; uniform float uTile, uTime; uniform vec4 uDim; uniform vec2 uCen, uOff, uWind, uEye; uniform vec4 uPrint[20];
+        attribute float aT; attribute vec4 iG; uniform float uTile, uTime; uniform vec4 uDim; uniform vec2 uCen, uOff, uWind, uEye, uTrodC; uniform sampler2D uTrod;
         varying vec3 vW; varying vec4 vG; varying vec3 vTurf;
-        ${NOISE_GLSL}${TERRAIN}${TURF}`)
+        ${NOISE_GLSL}${TERRAIN}${TURF}
+        float trodden(vec2 p) { vec2 d = abs(p - uTrodC); return max(d.x, d.y) > ${(TS / 2 - 0.2).toFixed(2)} ? 0.0 : texture2D(uTrod, p / ${TS.toFixed(2)}).r; }`)
         .replace('#include <beginnormal_vertex>', `
           vec2 b = uCen + mod(iG.xy * uTile - uCen + uTile * 0.5, uTile) - uTile * 0.5, ba = b + uOff;
           float dc = distance(b, uCen) / (uTile * 0.5), fade = 1.0 - smoothstep(0.72, 1.0, dc);
@@ -136,7 +162,7 @@ export function makeWorld(renderer) {
           float sc = mix(0.55, 1.0, fade);
           vec3 wp = vec3(b.x + q.x * h * 0.9 * sc, 0.0, b.y + q.z * h * 0.9 * sc);
           float flat_ = 0.0; vec2 push = vec2(0.0);
-          if (uDim.z == 0.0) for (int i = 0; i < 20; i++) { vec2 d = wp.xz - uPrint[i].xz; float l = length(d), k = uPrint[i].w * (1.0 - smoothstep(0.05, 0.17, l)); flat_ = max(flat_, k); push += d / (l + 0.02) * k * 0.05; }
+          if (uDim.z == 0.0) { flat_ = trodden(wp.xz); if (flat_ > 0.0) { vec2 e = vec2(0.05, 0.0), g = vec2(trodden(wp.xz - e.xy) - trodden(wp.xz + e.xy), trodden(wp.xz - e.yx) - trodden(wp.xz + e.yx)); push = g / (length(g) + 0.1) * flat_ * 0.05; } }
           float gust = n2(ba * 0.09 - uWind * uTime * 0.55), flut = sin(uTime * (5.0 + iG.w * 3.0) + iG.z * 40.0 + ba.x);
           float bend = aT * aT * h * (1.0 - flat_);
           wp.xz += uWind * bend * (0.15 + 0.95 * gust * gust + 0.10 * flut * gust) + push * aT;
@@ -262,7 +288,7 @@ export function makeWorld(renderer) {
   }
 
   // ---------------------------------------------------------------- turf and dust thrown up by the hooves
-  const ND = 260, dp = new Float32Array(ND * 3), da = new Float32Array(ND * 4), dv = new Float32Array(ND * 3), dl = new Float32Array(ND * 2); let dn = 0;
+  const ND = 900, dp = new Float32Array(ND * 3), da = new Float32Array(ND * 4), dv = new Float32Array(ND * 3), dl = new Float32Array(ND * 2); let dn = 0;
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3)); dg.setAttribute('aD', new THREE.BufferAttribute(da, 4));
   const dust = new THREE.Points(dg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { uPx: { value: 1000 } },
@@ -274,28 +300,28 @@ export function makeWorld(renderer) {
   }));
   dust.frustumCulled = false; dust.renderOrder = 5; group.add(dust);
   const emit = (x, y, z, vx, vy, vz, life, size, clod) => { const i = dn; dn = (dn + 1) % ND; dp.set([x, y, z], i * 3); dv.set([vx, vy, vz], i * 3); dl[i * 2] = dl[i * 2 + 1] = life; da.set([1, size, clod, rnd()], i * 4); };
-  let pi = 0, placedAt = [0, 0];
+  let placedAt = [0, 0];
 
   const world = {
     group, env, ground, sun, layers, trees, uniforms: U, exposure: 0.84, envIntensity: 0.98,
-    lights(h, rig) {
-      const { key, rim, fill } = rig, t = new THREE.Vector3(h.x + Math.sin(h.heading) * 0.15, h.y0 + 0.9, h.z + Math.cos(h.heading) * 0.15);
-      key.color.set('#ffd9a8'); key.intensity = 5.0; key.target.position.copy(t); key.position.copy(t).addScaledVector(sun, 9);
+    lights(at, rig) { // at: middle of the area that needs shadows, and how far it reaches
+      const { key, rim, fill } = rig, t = new THREE.Vector3(at.x, at.y + 0.9, at.z);
+      key.color.set('#ffd9a8'); key.intensity = 5.0; key.target.position.copy(t); key.position.copy(t).addScaledVector(sun, 6.65 + at.r);
       rim.color.set('#a9c4ef'); rim.intensity = 0.35; rim.target.position.copy(t); rim.position.set(t.x - 4, t.y + 6, t.z - 5);
       fill.color.set('#c4b06a'); fill.intensity = 0.3; fill.target.position.copy(t); fill.position.set(t.x - 1, t.y - 5, t.z + 1);
     },
-    event(e) {
-      const v = U.uPrint.value[pi]; pi = (pi + 1) % 20; v.set(e.pos.x, e.pos.y, e.pos.z + 0.02, 1);
+    event(e, h) {
+      tread(e.pos.x, e.pos.z + 0.02);
       const s = e.speed; if (s < 2.5) return;
-      const k = Math.min(1, s / 13), fx = Math.sin(world.heading), fz = Math.cos(world.heading);
+      const k = Math.min(1, s / 13), fx = Math.sin(h.heading), fz = Math.cos(h.heading);
       for (let i = 0; i < 1 + 4 * k; i++) emit(e.pos.x + (rnd() - 0.5) * 0.15, e.pos.y + 0.05, e.pos.z + (rnd() - 0.5) * 0.15, fx * s * 0.12 + (rnd() - 0.5) * 0.9, 0.35 + rnd() * 0.7 * k, fz * s * 0.12 + (rnd() - 0.5) * 0.9, 0.7 + rnd() * 0.9, 0.22 + rnd() * 0.35 * k, 0);
       if (e.hind || s > 9) for (let i = 0; i < 6 * k * k; i++) emit(e.pos.x, e.pos.y + 0.03, e.pos.z, -fx * s * (0.05 + 0.12 * rnd()) + (rnd() - 0.5) * 2.0, 1.2 + rnd() * 2.6 * k, -fz * s * (0.05 + 0.12 * rnd()) + (rnd() - 0.5) * 2.0, 0.9, 0.012 + rnd() * 0.03, 1);
     },
-    shift(dx, dz) { U.uOff.value.x -= dx; U.uOff.value.y -= dz; for (const p of U.uPrint.value) { p.x += dx; p.z += dz; } for (let i = 0; i < ND; i++) { dp[i * 3] += dx; dp[i * 3 + 2] += dz; } placedAt = [1e9, 1e9]; },
-    update(dt, h, wind) {
-      world.heading = h.heading; U.uTime.value += dt; su.time.value += dt * 12;
-      U.uHorse.value.set(h.x, h.z, Math.sin(h.heading), Math.cos(h.heading)); U.uWind.value.set(wind.x, wind.z).multiplyScalar(0.55);
-      for (const p of U.uPrint.value) p.w = Math.max(0, p.w - dt * 0.09);
+    shift(dx, dz) { U.uOff.value.x -= dx; U.uOff.value.y -= dz; tcx += Math.round(dx / cellM); tcz += Math.round(dz / cellM); for (let i = 0; i < ND; i++) { dp[i * 3] += dx; dp[i * 3 + 2] += dz; } placedAt = [1e9, 1e9]; },
+    update(dt, h, wind, others = []) {
+      U.uTime.value += dt; su.time.value += dt * 12;
+      U.uHorses.value = 1 + others.length; [h, ...others].forEach((o, i) => U.uHorse.value[i].set(o.x, o.z, Math.sin(o.heading), Math.cos(o.heading))); U.uWind.value.set(wind.x, wind.z).multiplyScalar(0.55);
+      treadMap(h.x, h.z, dt);
       for (let i = 0; i < ND; i++) {
         if (da[i * 4] <= 0) continue; const c = da[i * 4 + 2] > 0.5; dl[i * 2] -= dt; da[i * 4] = Math.max(0, dl[i * 2] / dl[i * 2 + 1]);
         if (c) dv[i * 3 + 1] -= 9.8 * dt; else { const k = Math.exp(-dt * 2.2); for (let j = 0; j < 3; j++) dv[i * 3 + j] = dv[i * 3 + j] * k + (j === 0 ? wind.x : j === 2 ? wind.z : 0) * (1 - k); da[i * 4 + 1] += dt * 0.35; }

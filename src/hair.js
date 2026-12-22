@@ -13,9 +13,31 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let seed = 12345;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
+// A second geometry that draws the same strands: the buffers are shared, only the number drawn is its own.
+const share = (g) => { const s = new THREE.InstancedBufferGeometry(); s.setIndex(g.index); for (const k in g.attributes) s.setAttribute(k, g.attributes[k]); return s; };
+
 export class Hair {
-  constructor(body, pose) {
-    this.pose = pose; this.col = body.collide;
+  // `like`: hair already grown on another horse. Every horse shares the strands and has its own movement and colour.
+  constructor(body, pose, like) {
+    this.pose = pose; this.col = body.collide; this.fine = like ? 0.0085 : 0.0045; // simulation step in seconds
+    if (like) for (const k of ['G', 'N', 'fl0', 'tl0', 'ft0', 'idx', 'wts', 'grown']) this[k] = like[k]; else this.grow(body);
+    const N = this.N;
+    this.x = new Float32Array(N * NN * 3); this.v = new Float32Array(N * NN * 3);
+    this.rp = new Float32Array(N * 3); this.rq = new Float32Array(N * 3); this.rd = new Float32Array(N * 3);
+    this.tex = new THREE.DataTexture(new Float32Array(NN * N * 4), NN, N, THREE.RGBAFormat, THREE.FloatType);
+    this.scale = 1; this.feathers = false; this.time = like ? rnd() * 100 : 0; this.pushOut = [0, 0, 0];
+    const u = (this.u = {
+      ...pose.u, guideTex: { value: this.tex }, hCol: { value: new THREE.Color() }, hTip: { value: new THREE.Color() },
+      uWave: { value: 0.3 }, uPx: { value: 0.001 }, uFade: { value: 1 },
+    });
+    this.group = new THREE.Group();
+    for (const [k, spread, width, seg] of [['mane', 0.016, 0.0007, 18], ['tail', 0.05, 0.0008, 22], ['feather', 0.014, 0.0008, 10]]) {
+      const m = this.strands(k, spread, width, seg, u); this.group.add(m); this[k] = m;
+    }
+    this.feather.visible = false;
+  }
+
+  grow(body) {
     const { position, normal, masks } = body.raw, n = position.length / 4;
     const P = (i, k) => (position[i * 4 + k] / 32767) * 2.5;
     // spatial hash over the regions hair grows from
@@ -84,16 +106,8 @@ export class Hair {
     const N = (this.N = G.length); this.G = G;
     this.idx = new Uint8Array(N * 4); this.wts = new Float32Array(N * 4);
     G.forEach((g, i) => { for (let k = 0; k < 4; k++) { this.idx[i * 4 + k] = g.r.b[k]; this.wts[i * 4 + k] = g.r.w[k]; } g.colB = this.colliders(g); });
-    this.x = new Float32Array(N * NN * 3); this.v = new Float32Array(N * NN * 3);
-    this.rp = new Float32Array(N * 3); this.rq = new Float32Array(N * 3); this.rd = new Float32Array(N * 3);
-    this.tex = new THREE.DataTexture(new Float32Array(NN * N * 4), NN, N, THREE.RGBAFormat, THREE.FloatType);
-    this.scale = 1; this.feathers = false; this.time = 0; this.pushOut = [0, 0, 0];
 
     // ---------------------------------------------------------------- rendered strands
-    const u = (this.u = {
-      ...pose.u, guideTex: { value: this.tex }, hCol: { value: new THREE.Color() }, hTip: { value: new THREE.Color() },
-      uWave: { value: 0.3 }, uPx: { value: 0.001 }, uFade: { value: 1 },
-    });
     const S = { mane: [], tail: [], feather: [] };
     const push = (a, r, g, w, z, spread) => a.push({ r, g, w, r4: [rnd(), rnd(), z, spread] });
     for (let i = 0; i < 14000; i++) {
@@ -123,16 +137,12 @@ export class Hair {
       push(S.feather, r, g, w, lerp(0.45, 1, rnd()), 0.3 + 0.4 * rnd());
     }
     this.locks(S.mane, 170, 0.8); this.locks(S.tail, 70, 0.4); this.locks(S.feather, 60, 0.6);
-    this.group = new THREE.Group();
-    this.mats = [];
-    for (const [k, spread, width, seg] of [['mane', 0.016, 0.0007, 18], ['tail', 0.05, 0.0008, 22], ['feather', 0.014, 0.0008, 10]]) {
-      const m = this.strands(S[k], spread, width, seg, u); this.group.add(m); this[k] = m;
-    }
-    this.feather.visible = false;
+    this.grown = S;
   }
 
   // Draw fewer, wider strands on slower machines.
   density(f) {
+    if (f === this.drawn) return; this.drawn = f;
     for (const k of ['mane', 'tail', 'feather']) { const m = this[k], n = m.userData.n; m.geometry.instanceCount = floor(n * f); m.children[0].geometry.instanceCount = floor((n * f) / 4); m.userData.width.value = m.userData.w0 / Math.sqrt(f); }
   }
 
@@ -156,7 +166,7 @@ export class Hair {
       const w = pull * (0.55 + 0.6 * rnd()); s.lock = [(b.p[0] - p[0]) * w, (b.p[1] - p[1]) * w, (b.p[2] - p[2]) * w, b.id]; s.r4[2] *= 0.78 + 0.22 * ((b.id * 7.3) % 1);
     }
   }
-  strands(list, spread, width, seg, u) {
+  ribbon(list, seg) {
     const n = list.length, g = new THREE.InstancedBufferGeometry();
     const p = new Float32Array((seg + 1) * 2 * 3), ix = [];
     for (let i = 0; i <= seg; i++) for (let s = 0; s < 2; s++) { p[(i * 2 + s) * 3] = s * 2 - 1; p[(i * 2 + s) * 3 + 1] = i / seg; }
@@ -165,7 +175,11 @@ export class Hair {
     const at = (name, size, f) => { const a = new Float32Array(n * size); list.forEach((s, i) => a.set(f(s), i * size)); g.setAttribute(name, new THREE.InstancedBufferAttribute(a, size)); };
     at('iRoot', 3, (s) => s.r.p); at('iN', 3, (s) => s.r.n); at('iB', 4, (s) => s.r.b); at('iW', 4, (s) => s.r.w);
     at('iG', 3, (s) => s.g); at('iGW', 3, (s) => s.w); at('iR', 4, (s) => s.r4); at('iL', 4, (s) => s.lock);
-    g.instanceCount = n;
+    return { g, n };
+  }
+  strands(kind, spread, width, seg, u) {
+    if (Array.isArray(this.grown[kind])) this.grown[kind] = this.ribbon(this.grown[kind], seg);
+    const { n } = this.grown[kind], g = share(this.grown[kind].g); g.instanceCount = n;
     const uu = { ...u, uSpread: { value: spread }, uWidth: { value: width } };
     const VERT = (depth) => /* glsl */ `
       attribute vec3 iRoot, iN, iG, iGW; attribute vec4 iB, iW, iR, iL;
@@ -248,7 +262,8 @@ export class Hair {
         .replace('#include <color_fragment>', `
           diffuseColor.rgb = mix(hCol, hTip, smoothstep(0.25, 1.0, vHR.x) * (0.35 + 0.65 * vHR.z)) * (0.72 + 0.56 * fract(vHR.z * 37.7));
           { // each strand covers a pixel at random in proportion to its width, so layers build up to solid hair
-            float al = vHR.y * uFade * (1.0 - smoothstep(0.9, 1.0, vHR.x) * 0.7);
+            if (fract(vHR.z * 613.7) > uFade) discard; // the see-through view keeps only a few whole strands
+            float al = vHR.y * (1.0 - smoothstep(0.9, 1.0, vHR.x) * 0.7);
             vec3 q = fract(vec3(gl_FragCoord.xy, vHR.z * 977.0) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33);
             diffuseColor.a = clamp((al - fract((q.x + q.y) * q.z)) * 3.0 + 0.5, 0.0, 1.0); if (diffuseColor.a < 0.02) discard; }
           hairT = normalize((viewMatrix * vec4(vHT, 0.0)).xyz);
@@ -259,7 +274,7 @@ export class Hair {
     };
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.receiveShadow = true;
     // A thinner set of fatter strands casts the shadow.
-    const sg = g.clone(); sg.instanceCount = floor(n / 4);
+    const sg = share(g); sg.instanceCount = floor(n / 4);
     const caster = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); caster.frustumCulled = false; caster.castShadow = true;
     caster.material.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition = vec4(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0);'); };
     const dm = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
@@ -269,7 +284,7 @@ export class Hair {
     };
     caster.customDepthMaterial = dm;
     mesh.userData = { n, width: uu.uWidth, w0: width };
-    mesh.add(caster); this.mats.push(mat);
+    mesh.add(caster);
     return mesh;
   }
 
@@ -332,7 +347,8 @@ export class Hair {
     dt = min(dt, 0.05); if (dt <= 0) return this.upload();
     const { x, v, rp, rq, rd, N } = this;
     this.roots(rq, rd);
-    const steps = max(1, Math.ceil(dt / 0.0045)), s = dt / steps, end = this.feathers ? N : this.ft0;
+    if (hypot(rq[0] - rp[0], rq[1] - rp[1], rq[2] - rp[2]) > 0.8) { this.reset(); return this.upload(); } // the horse was put somewhere else
+    const steps = max(1, Math.ceil(dt / this.fine)), s = dt / steps, end = this.feathers ? N : this.ft0;
     const rv = (this.rv ??= new Float32Array(N * 3)), kf = 1 - exp(-dt * 25), ks_ = 1 - exp(-dt * 5), t0 = this.tl0 * 3, t1 = this.ft0 * 3;
     for (let i = 0; i < N * 3; i++) rv[i] += ((rq[i] - rp[i]) / dt - rv[i]) * (i >= t0 && i < t1 ? ks_ : kf); // smoothed root velocity; the long tail rides the horse's average motion, not every bounce
     for (let st = 1; st <= steps; st++) {

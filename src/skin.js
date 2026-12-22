@@ -82,7 +82,7 @@ void softTissue(vec3 p, out float a, out float b, out float c) {
   c = gauss3((p - vec3(0.0, 0.92, -0.06)) / vec3(0.4, 0.26, 0.38));
 }
 `;
-const BODY_PARS = /* glsl */ `
+export const BODY_PARS = /* glsl */ `
 attribute vec4 bA, bB, wA, wB, mA, mB;
 ${DQ_GLSL}
 void horseSkin(inout vec3 p, inout vec3 n, inout vec3 t) {
@@ -114,7 +114,7 @@ const f = (x) => x.toFixed(5);
 const cH = Math.cos(HEAD_ANGLE), sH = Math.sin(HEAD_ANGLE);
 const COAT_PARS = /* glsl */ `
 uniform vec3 cBase, cDark, cLight, cPoint, cSkin, cPink, cHoof, cWhite;
-uniform float uPoint, uDapple, uMuzzle, uBlaze, uRoan, uGhost;
+uniform float uPoint, uDapple, uMuzzle, uBlaze, uRoan, uGhost, uDay;
 uniform vec4 uSock; // left fore, right fore, left hind, right hind
 varying vec3 vRest, vRestN, vRestT; varying vec4 vM; varying vec2 vM2;
 ${NOISE_GLSL}
@@ -259,8 +259,10 @@ export function makeBody(geometry, pose, coat) {
       .replace('#include <opaque_fragment>', `outgoingLight = dot(outgoingLight, vec3(1.0)) < 60.0 ? min(outgoingLight, vec3(3.0)) : vec3(0.0);
         #include <opaque_fragment>
         if (uGhost > 0.0) {
-          float rim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.2);
-          gl_FragColor = vec4(mix(gl_FragColor.rgb, vec3(0.55, 0.75, 0.95) * (0.15 + rim), uGhost * 0.85), mix(1.0, 0.07 + 0.75 * rim, uGhost));
+          float rim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), mix(2.2, 1.5, uDay));
+          // a pale glow against the dark studio; outdoors a deep edge as well, so the outline holds against both sky and grass
+          vec3 glow = mix(vec3(0.55, 0.75, 0.95) * (0.15 + rim), mix(vec3(0.5, 0.7, 0.92), vec3(0.03, 0.10, 0.22), smoothstep(0.35, 0.8, rim)), uDay);
+          gl_FragColor = vec4(mix(gl_FragColor.rgb, glow, uGhost * 0.85), mix(1.0, mix(0.07, 0.08, uDay) + 0.75 * rim, uGhost));
         }`);
   };
   const mesh = new THREE.Mesh(geometry, mat);
@@ -334,15 +336,15 @@ export const COATS = {
   buckskin: { label: 'Buckskin', chip: ['#b98d55', '#17110d'], base: '#9f7f55', dark: '#705537', light: '#c2a67e', point: '#120d0b', skin: '#211b19', point_: 1, muzzle: 0.9, sock: [0, 0, 0, 0], blaze: 0, mane: { col: '#0e0a08', tip: '#22150d', len: 1.05, wave: 0.3, feather: 0 }, sheen: 1 },
 };
 export function makeCoat() {
-  const u = { uGhost: { value: 0 } };
+  const u = { uGhost: { value: 0 }, uDay: { value: 0 } };
   for (const k of ['cBase', 'cDark', 'cLight', 'cPoint', 'cSkin', 'cPink', 'cHoof', 'cWhite']) u[k] = { value: new THREE.Color() };
   for (const k of ['uPoint', 'uDapple', 'uMuzzle', 'uBlaze', 'uRoan']) u[k] = { value: 0 };
   u.uSock = { value: new THREE.Vector4() };
   u.cPink.value.set('#b98779'); u.cHoof.value.set('#3a322b'); u.cWhite.value.set('#e9e3d8');
   return {
     u,
-    set(id) {
-      const c = COATS[id];
+    set(id, marks) { // marks: white legs and face for one particular horse
+      const c = { ...COATS[id], ...marks };
       u.cBase.value.copy(C(c.base)); u.cDark.value.copy(C(c.dark)); u.cLight.value.copy(C(c.light)); u.cPoint.value.copy(C(c.point)); u.cSkin.value.copy(C(c.skin));
       u.uPoint.value = c.point_; u.uDapple.value = c.dapple ?? 0; u.uMuzzle.value = c.muzzle; u.uBlaze.value = c.blaze; u.uRoan.value = c.dapple ? 0.35 : 0;
       u.uSock.value.set(...c.sock);

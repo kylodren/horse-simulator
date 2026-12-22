@@ -1,15 +1,20 @@
 // The skeleton that drives the horse, drawn as bones with the tendons and ligaments that link them.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { J, BONES, BI, H, WZ, EYE } from './rig.js';
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const UP = new THREE.Vector3(0, 1, 0);
 
-export function makeSkeleton() {
-  const group = new THREE.Group(); group.visible = false;
+// The shapes are built once, joined into one mesh per bone, and shared by every horse.
+let built;
+function build() {
   const bone = new THREE.MeshStandardMaterial({ color: '#e6dac0', roughness: 0.55 }), dark = new THREE.MeshStandardMaterial({ color: '#1c1814', roughness: 0.9 });
-  const nodes = BONES.map((b) => { const g = new THREE.Group(); group.add(g); return g; });
-  const add = (b, geo, mat = bone) => { const j = J[b]; geo.translate(-j[0], -j[1], -j[2]); const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.castShadow = true; nodes[BI[b]].add(m); };
+  const heap = new Map();
+  const add = (b, geo, mat = bone) => {
+    const j = J[b], k = BI[b] + ' ' + mat.uuid; geo.translate(-j[0], -j[1], -j[2]); geo.deleteAttribute('uv'); geo.clearGroups(); if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
+    if (!heap.has(k)) heap.set(k, { bone: BI[b], mat, list: [] }); heap.get(k).list.push(geo);
+  };
   const place = (geo, a, b) => { const d = b.clone().sub(a).normalize(); geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)); geo.translate(a.x, a.y, a.z); return geo; };
   // Long bone: slim shaft, flared ends.
   const long = (a, b, r0, rm, r1) => {
@@ -99,14 +104,20 @@ export function makeSkeleton() {
     for (const [z, y] of [[0.52, 1.12], [0.38, 1.06], [0.24, 1.06], [0.1, 1.1]]) band('sling', [['scapula' + L, m(0.095, 1.49, 0.33)], ['torso', m(0.17, (1.49 + y) / 2, (0.33 + z) / 2)], ['torso', m(0.2, y, z)]], 0.0036, fl);
   }
   band('nuchal', [['head', H(0, -0.015, -0.03)], ['neck4', [0, 1.8, 0.86]], ['neck2', [0, 1.64, 0.67]], ['torso', [0, 1.565, 0.44]]], 0.0075, -1);
+  return { bands, COL, parts: [...heap.values()].map(({ bone, mat, list }) => ({ bone, mat, geo: mergeGeometries(list) })), cord: new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0), cordMat: new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0 }) };
+}
+
+export function makeSkeleton() {
+  const { bands, COL, parts, cord, cordMat } = (built ??= build()), group = new THREE.Group(); group.visible = false;
+  const nodes = parts.map(({ bone, mat, geo }) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.castShadow = true; m.userData.bone = bone; group.add(m); return m; });
   const nSeg = bands.reduce((a, b) => a + b.pts.length - 1, 0);
-  const bm = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0 }), nSeg); bm.frustumCulled = false; group.add(bm);
+  const bm = new THREE.InstancedMesh(cord, cordMat, nSeg); bm.frustumCulled = false; group.add(bm);
   const base = Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, new THREE.Color(c)])), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3(), C = new THREE.Color();
   return {
     group, COL,
     update(h) {
       if (!group.visible) return;
-      nodes.forEach((g, i) => { g.position.copy(h.p[i]); g.quaternion.copy(h.q[i]); });
+      for (const g of nodes) { g.position.copy(h.p[g.userData.bone]); g.quaternion.copy(h.q[g.userData.bone]); }
       let n = 0; const at = (p, o) => o.copy(p.o).applyQuaternion(h.q[p.b]).add(h.p[p.b]);
       for (const b of bands) {
         const t = b.leg < 0 ? 0.4 : h.legs[b.leg].load; C.copy(base[b.kind]).multiplyScalar(0.55 + 1.7 * t);

@@ -30,9 +30,21 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffe2b0;outline-offse
 .grid button,.wide{background:rgba(245,239,228,.08);padding:0 8px;font-size:14px}
 .grid button[aria-pressed=true],.wide[aria-pressed=true]{background:var(--on)}
 .wide{width:100%;margin-top:12px}
+.field .studio-only{display:none}
+#band{display:flex;align-items:center;justify-content:space-between;gap:2px}
+#band button{width:44px;padding:0;display:grid;place-items:center}
+#band svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+#band span{min-width:74px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+button:disabled{opacity:.35;cursor:default;background:none}
+.field #panel{width:auto;padding:3px}
+.field .wide{margin:0;padding:0 15px;font-size:15px}
+.field .wide:not([aria-pressed=true]):not(:hover){background:none}
+.field #legend{margin:9px 12px 8px}
+@media (max-width:760px),(max-height:520px){.field #panel{display:grid;grid-template-columns:auto auto;gap:2px 4px}.field #band,.field #legend{grid-column:1/-1}}
 #legend{list-style:none;margin:10px 0 0;padding:0;font-size:13px;color:var(--dim);display:grid;gap:4px}
 #legend li{display:flex;gap:8px;align-items:baseline}
 #legend i{flex:none;width:14px;height:4px;border-radius:2px;transform:translateY(-3px)}
+#panel #feet-h{margin-top:14px}
 #feet{display:block;width:100%;height:84px}
 .bottom{display:flex;justify-content:center;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .read{display:flex;justify-content:space-between;gap:18px;margin:0 2px 8px;font-variant-numeric:tabular-nums}
@@ -61,9 +73,17 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--on);backgro
   #coats{gap:0}#coats button{width:40px}#coats button i{width:26px;height:26px}
   .top button{padding:0 11px;font-size:14px}.wide-only{display:none}.top{flex-wrap:nowrap}
   #panel{left:16px;right:16px;top:70px;width:auto;padding:8px}
-  #panel h2,#feet,#legend{display:none}
+  #panel h2,#feet,.studio #legend{display:none}
+  .field #panel{left:auto;padding:3px}.field .wide{margin:0;padding:0 11px;font-size:14px}
   .grid{grid-template-columns:repeat(3,1fr)}.grid.three{margin-top:5px}.wide{margin-top:5px}
   #keys{display:none}
 }
 @media (max-height:640px) and (min-width:761px){#feet,#feet-h{display:none}#panel{top:66px}}
+@media (max-height:520px) and (min-width:761px){ /* a phone held sideways */
+  #keys,#panel h2,.studio #legend,.coats .read{display:none}
+  .card{padding:9px 10px}.bottom{justify-content:flex-start;flex-wrap:nowrap}#steer{bottom:124px}
+  .studio #panel{display:flow-root;width:322px;padding:8px}.grid{grid-template-columns:repeat(3,1fr)}.grid button{padding:0 2px}.grid.three{margin-top:5px}
+  .studio .wide{float:left;width:calc(50% - 2.5px);margin-top:5px}.studio #bones{margin-left:5px}
+  .field #panel{grid-template-columns:auto auto auto}.field #band{grid-column:auto}.field #legend{grid-template-columns:auto auto}
+}
 @media (prefers-reduced-motion:reduce){#load{transition:none}}

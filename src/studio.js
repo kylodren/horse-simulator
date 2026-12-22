@@ -53,7 +53,7 @@ export function makeStudio(renderer) {
     group, env, envIntensity: 0.62, exposure: 1.0, ground: () => 0,
     event() {}, shift(dx, dz) { void dx; void dz; }, view() {},
     update(dt, h) { at.set(h.x, 0, h.z); floor.position.copy(at); wall.position.copy(at); u.uC.value.set(h.x, h.z); u.uH.value.set(Math.sin(h.heading), Math.cos(h.heading)); },
-    lights(h, { key, rim, fill }) {
+    lights(at, { key, rim, fill }, h) {
       // lights turn with the horse so the lighting stays put in the picture
       const s = Math.sin(h.heading), c = Math.cos(h.heading), put = (l, x, y, z, ty) => { l.position.set(h.x + c * x + s * z, y, h.z - s * x + c * z); l.target.position.set(h.x, ty, h.z); };
       key.color.set('#fff1de'); key.intensity = 2.7; rim.color.set('#dbe6ff'); rim.intensity = 1.5; fill.color.set('#ffe9d4'); fill.intensity = 0.35;
