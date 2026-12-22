@@ -47,8 +47,9 @@ const TOE = [0.655 - J.hoofFL[2], -0.473 - J.hoofHL[2]];
 class Spring { // damped second-order follower
   constructor(freq, zeta, x = 0) { this.w = 2 * PI * freq; this.z = zeta; this.x = x; this.v = 0; }
   step(target, dt, push = 0) {
-    const a = this.w * this.w * (target - this.x) - 2 * this.z * this.w * this.v + push;
-    this.v += a * dt; this.x += this.v * dt; return this.x;
+    const n = Math.ceil((this.w * dt) / 0.53) || 1, s = dt / n; // stiff springs take smaller steps, or they blow up when the frame rate drops
+    for (let i = 0; i < n; i++) { const a = this.w * this.w * (target - this.x) - 2 * this.z * this.w * this.v + push; this.v += a * s; this.x += this.v * s; }
+    return this.x;
   }
 }
 

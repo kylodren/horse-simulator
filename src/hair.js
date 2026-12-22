@@ -347,7 +347,7 @@ export class Hair {
     dt = min(dt, 0.05); if (dt <= 0) return this.upload();
     const { x, v, rp, rq, rd, N } = this;
     this.roots(rq, rd);
-    if (hypot(rq[0] - rp[0], rq[1] - rp[1], rq[2] - rp[2]) > 0.8) { this.reset(); return this.upload(); } // the horse was put somewhere else
+    if (!(hypot(rq[0] - rp[0], rq[1] - rp[1], rq[2] - rp[2]) <= 0.8) || !isFinite(x[N * NN * 3 - 1] + x[this.ft0 * NN * 3 - 1])) { this.reset(); return this.upload(); } // the horse was put somewhere else
     const steps = max(1, Math.ceil(dt / this.fine)), s = dt / steps, end = this.feathers ? N : this.ft0;
     const rv = (this.rv ??= new Float32Array(N * 3)), kf = 1 - exp(-dt * 25), ks_ = 1 - exp(-dt * 5), t0 = this.tl0 * 3, t1 = this.ft0 * 3;
     for (let i = 0; i < N * 3; i++) rv[i] += ((rq[i] - rp[i]) / dt - rv[i]) * (i >= t0 && i < t1 ? ks_ : kf); // smoothed root velocity; the long tail rides the horse's average motion, not every bounce
