@@ -6,6 +6,7 @@ import { Hair } from './hair.js';
 import { makeSkeleton } from './skeleton.js';
 import { lighter } from './lod.js';
 import { Outfit } from './outfit.js';
+import { makeTeeth } from './teeth.js';
 
 // Work out the lighter meshes while loading, so adding a horse later does not make the picture stutter.
 export function prepare(body) { body.light = [body.geometry, lighter(body.geometry, body.raw, 0.011), lighter(body.geometry, body.raw, 0.02)]; }
@@ -13,9 +14,9 @@ export function prepare(body) { body.light = [body.geometry, lighter(body.geomet
 export class Actor {
   // `like`: another horse to share hair and meshes with.
   constructor(body, like) {
-    this.body = body; this.pose = new Pose(); this.coat = makeCoat(); this.mesh = makeBody(body.geometry, this.pose, this.coat); this.eyes = makeEyes(this.pose);
+    this.body = body; this.pose = new Pose(); this.coat = makeCoat(); this.mesh = makeBody(body.geometry, this.pose, this.coat); this.eyes = makeEyes(this.pose); this.teeth = makeTeeth();
     this.hair = new Hair(body, this.pose, like?.hair); this.follows = !!like; this.bones = false; this.skeleton = null; this.dressed = false; this.outfit = null; this.tier = 0; this.strands = 1; this.id = '';
-    this.group = new THREE.Group(); this.group.add(this.mesh, this.eyes, this.hair.group);
+    this.group = new THREE.Group(); this.group.add(this.mesh, this.eyes, this.teeth, this.hair.group);
   }
   setCoat(id, marks) { this.id = id; const c = this.coat.set(id, marks); this.hair.setStyle(c.mane); return COATS[id]; }
   setBones(on) {
@@ -28,7 +29,7 @@ export class Actor {
     if (on && !this.outfit) { this.outfit = new Outfit(this.body, this.pose, this.follows ? 'antlers' : 'hat'); this.outfit.detail(this.tier); this.outfit.cloth.visible = !this.bones; this.group.add(this.outfit.group); }
     this.dressed = on; if (this.outfit) { this.outfit.group.visible = on; this.outfit.last = null; }
   }
-  move(dt, h, wind, hairToo = true) { this.pose.update(h); this.eyes.userData.update(h, BI); if (hairToo) this.hair.update(dt, h, wind); if (this.dressed) this.outfit.update(dt, h, wind); }
+  move(dt, h, wind, hairToo = true) { this.pose.update(h); this.eyes.userData.update(h, BI); this.teeth.userData.update(h); if (hairToo) this.hair.update(dt, h, wind); if (this.dressed) this.outfit.update(dt, h, wind); }
   // Choose how much detail to draw from how far away the camera is.
   detail(dist, quality) {
     const near = this.follows ? 4.6 : 10, far = this.follows ? 13 : 20, pad = 0.5;

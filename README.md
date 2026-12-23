@@ -2,7 +2,7 @@
 
 A realistic 3D horse that runs in the browser: <https://kylodren.github.io/horse-simulator/>
 
-The horse is made entirely in code, with no outside model files. It has a 39-bone skeleton, five gaits (stand, walk, trot, canter, gallop), sprung tendons, linked stifle and hock joints, and a simulated mane and tail.
+The horse is made entirely in code, with no outside model files. It has a 39-bone skeleton, five gaits (stand, walk, trot, canter, gallop), sprung tendons, linked stifle and hock joints, a simulated mane and tail, and goofy buck teeth.
 
 - **Landscape:** ride through open grassland, alone or with up to five more horses that keep pace with yours. Use + and − to add horses or send them away.
 - **Showcase:** study the horse up close, with preset views, slow motion and an exact speed slider.
